@@ -44,6 +44,9 @@ PanelWindow {
 
     property bool keyChannelDown: false
     property string pendingEmoji: ""
+    // Emoji already counted toward the recent list since the picker opened; repeats
+    // are committed uncounted so a burst counts as one use.
+    property var countedThisOpen: ({})
 
     // Reconnect loop for the addon's key socket. A Socket that failed to connect
     // won't retry when its `connected` property is toggled — the object has to be
@@ -56,6 +59,7 @@ PanelWindow {
 
     onVisibleChanged: {
         if (visible) {
+            countedThisOpen = {}
             panel.refreshRecentSnapshot()
             keyStateCheck.restart()
             if (!positioned) window.tryApplyInitialGeometry()
@@ -325,9 +329,11 @@ PanelWindow {
     }
 
     function doCommit(emoji) {
+        const method = countedThisOpen[emoji] ? "QueuedCommitUncounted" : "QueuedCommit"
+        countedThisOpen[emoji] = true
         commitProcess.command = [
             "busctl", "--user", "call", window.dbusService, "/imd",
-            window.dbusInterface, "QueuedCommit", "s", emoji
+            window.dbusInterface, method, "s", emoji
         ]
         commitProcess.running = true
     }

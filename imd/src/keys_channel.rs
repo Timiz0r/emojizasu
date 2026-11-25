@@ -69,14 +69,19 @@ pub(crate) fn new(instance_ptr: *mut std::os::raw::c_void) -> KeysChannel {
     let (tx, rx) = unbounded_channel::<String>();
     let _ = KEY_TX.set(tx);
     unsafe { shim_install_key_watcher(instance_ptr) };
-    KeysChannel { socket_path: socket_path(), rx: Some(rx) }
+    KeysChannel {
+        socket_path: socket_path(),
+        rx: Some(rx),
+    }
 }
 
 impl KeysChannel {
     /// Return a `'static` future that serves the key socket until cancelled.
     /// Moves the receiver out so `self` can be placed in [`crate::AddonState`]
     /// immediately after this call.
-    pub(crate) fn run(&mut self) -> impl Future<Output = std::convert::Infallible> + Send + 'static {
+    pub(crate) fn run(
+        &mut self,
+    ) -> impl Future<Output = std::convert::Infallible> + Send + 'static {
         let path = self.socket_path.clone();
         let rx = self.rx.take().expect("run called twice");
         async move { run_socket(path, rx).await }
@@ -94,7 +99,13 @@ fn socket_path() -> PathBuf {
 }
 
 #[no_mangle]
-pub extern "C" fn rust_key_handler(sym: u32, states: u32, text: *const c_char, text_len: usize, is_release: bool) -> bool {
+pub extern "C" fn rust_key_handler(
+    sym: u32,
+    states: u32,
+    text: *const c_char,
+    text_len: usize,
+    is_release: bool,
+) -> bool {
     let connected = READER_CONNECTED.load(Ordering::Acquire);
     if !connected {
         return false;

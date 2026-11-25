@@ -313,6 +313,12 @@ ensure_focused && { tgt clear >/dev/null; imd QueuedCommit "🦄"; sleep 0.3; }
 if imd GetRecent | grep -q "🦄"; then ok "recent list updated (contains 🦄)"
 else bad "recent list missing 🦄: $(imd GetRecent)"; fi
 
+# Uncounted commits (picker repeats while open) still type but skip the recent list.
+ensure_focused && { tgt clear >/dev/null; imd QueuedCommitUncounted "🪐"; }
+got="$(expect_text "🪐")"
+if [ "$got" = "🪐" ] && ! imd GetRecent | grep -q "🪐"; then ok "uncounted commit typed, recent list untouched"
+else bad "uncounted commit: target='$got', recent=$(imd GetRecent)"; fi
+
 echo
 log "=== $PASS passed, $FAIL failed, $SKIP skipped (compositor: $TEST_COMPOSITOR) ==="
 [ "$FAIL" -eq 0 ]

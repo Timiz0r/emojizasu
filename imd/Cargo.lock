@@ -244,6 +244,7 @@ dependencies = [
  "cc",
  "libc",
  "pkg-config",
+ "serde",
  "serde_json",
  "tokio",
  "zbus",

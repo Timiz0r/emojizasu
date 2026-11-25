@@ -34,6 +34,9 @@ fn main() {
     for lib in &fcitx5.libs {
         println!("cargo:rustc-link-lib={lib}");
     }
+    // fcitx5 provides libstdc++ at runtime, but `cargo test` links a standalone
+    // executable that needs it explicitly.
+    println!("cargo:rustc-link-lib=stdc++");
 
     println!("cargo:rerun-if-changed=cpp/shims.cpp");
     println!("cargo:rerun-if-changed=cpp/factory.cpp");

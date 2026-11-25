@@ -110,11 +110,14 @@ Singleton {
         return kw
     }
 
+    // recent.json is kept ranked best-first by the addon; entries are
+    // { text, score, last } objects, or bare strings in the legacy format.
     function _buildRecentItems() {
         const result = []
         const seen = {}
         const map = _manifest ? _manifest.itemMap : {}
-        for (const t of _recentList) {
+        for (const e of _recentList) {
+            const t = typeof e === "string" ? e : e?.text
             if (!seen[t] && map[t]) {
                 result.push(t)
                 seen[t] = true

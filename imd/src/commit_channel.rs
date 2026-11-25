@@ -25,15 +25,22 @@ extern "C" {
     fn shim_free_io_event(src: *mut c_void);
 }
 
+/// A string to type into the target, and whether it counts as a use for the
+/// recent list.
+struct Commit {
+    text: String,
+    count: bool,
+}
+
 /// Owns the eventfd, IO event source, commit channel, and recent-emoji path used
 /// to deliver picker commits from the async D-Bus service to the fcitx5 main thread.
 pub(crate) struct CommitChannel {
     /// eventfd written by the D-Bus service to wake the fcitx5 main thread.
     notify_fd: RawFd,
-    /// Commit strings queued by the D-Bus service, drained on the fcitx5 main thread.
-    rx: Mutex<Receiver<String>>,
+    /// Commits queued by the D-Bus service, drained on the fcitx5 main thread.
+    rx: Mutex<Receiver<Commit>>,
     /// Sender half — cloned into each [`ImdService`] spawned by [`CommitChannel::run`].
-    tx: SyncSender<String>,
+    tx: SyncSender<Commit>,
     /// Handle returned by [`shim_install_io_event`]; freed in [`Drop`].
     io_event_src: *mut c_void,
     /// Path to `recent.json`; updated on commit, read for [`ImdService::get_recent`].
@@ -92,8 +99,10 @@ pub extern "C" fn rust_io_event_handler(_src: *mut c_void, fd: c_int, _flags: u3
     unsafe { libc::read(fd, buf.as_mut_ptr() as *mut c_void, 8) };
 
     let rx = state.commit_channel.rx.lock().unwrap();
-    while let Ok(text) = rx.try_recv() {
-        let _ = recent::update(&state.commit_channel.recent_path, &text);
+    while let Ok(Commit { text, count }) = rx.try_recv() {
+        if count {
+            let _ = recent::update(&state.commit_channel.recent_path, &text);
+        }
         if let Ok(c) = CString::new(text.as_bytes()) {
             unsafe { shim_commit_to_target(state.instance_ptr, c.as_ptr(), text.len()) };
         }
@@ -102,12 +111,20 @@ pub extern "C" fn rust_io_event_handler(_src: *mut c_void, fd: c_int, _flags: u3
 }
 
 struct ImdService {
-    tx: SyncSender<String>,
+    tx: SyncSender<Commit>,
     notify_fd: RawFd,
     recent_path: PathBuf,
 }
 
 impl ImdService {
+    fn queue(&self, text: String, count: bool) -> zbus::fdo::Result<()> {
+        self.tx
+            .try_send(Commit { text, count })
+            .map_err(|_| zbus::fdo::Error::Failed("channel full".into()))?;
+        self.wake();
+        Ok(())
+    }
+
     fn wake(&self) {
         let val: u64 = 1;
         unsafe {
@@ -122,16 +139,19 @@ impl ImdService {
 
 #[zbus::interface(name = "org.emojizasu.InputMethod")]
 impl ImdService {
-    /// Commit `text` into the currently active text field.
+    /// Commit `text` into the currently active text field and count it as a use
+    /// in the recent list.
     async fn queued_commit(&self, text: String) -> zbus::fdo::Result<()> {
-        self.tx
-            .try_send(text)
-            .map_err(|_| zbus::fdo::Error::Failed("channel full".into()))?;
-        self.wake();
-        Ok(())
+        self.queue(text, true)
     }
 
-    /// Return the recently-used list as a JSON array string.
+    /// Like [`Self::queued_commit`], but leaves the recent list untouched. The
+    /// picker uses this for repeats of an emoji it already counted while open.
+    async fn queued_commit_uncounted(&self, text: String) -> zbus::fdo::Result<()> {
+        self.queue(text, false)
+    }
+
+    /// Return the recently-used list, ranked by frecency, as a JSON array string.
     async fn get_recent(&self) -> zbus::fdo::Result<String> {
         Ok(recent::load_json(&self.recent_path))
     }
@@ -145,7 +165,7 @@ async fn connect(service: ImdService) -> zbus::Result<zbus::Connection> {
         .await
 }
 
-async fn run_loop(tx: SyncSender<String>, notify_fd: RawFd, recent_path: PathBuf) -> ! {
+async fn run_loop(tx: SyncSender<Commit>, notify_fd: RawFd, recent_path: PathBuf) -> ! {
     let mut backoff = crate::RETRY_INIT;
     loop {
         let service = ImdService {
