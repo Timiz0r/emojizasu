@@ -321,7 +321,11 @@ Rectangle {
         if (!EmojiData.dataReady || searchText.length === 0) return
         const searchTerm = searchText.toLowerCase()
         const em = [], km = []
-        const all = EmojiData.items
+        // Matching recent items come first, in the same order as the recent list.
+        const recent = recentEmojiItems.concat(recentKaomojiItems)
+        const seen = {}
+        for (const item of recent) seen[item] = true
+        const all = recent.concat(EmojiData.items.filter(i => !seen[i]))
         for (const item of all) {
             if (em.length >= 200) break
             if (matchItem(item, searchTerm)) {

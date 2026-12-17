@@ -237,6 +237,36 @@ picker_search_input_case() {
     pkill -f -- "--path $PICKER_DIR" 2>/dev/null || true
 }
 
+# Search ranks matching recent items first, in recent-list order, ahead of the
+# catalog order (where 😺 and others precede 🐈 and 🐱). Uses a throwaway
+# XDG_STATE_HOME so the seeded recent.json never touches the real one.
+picker_search_recent_order_case() {
+    local name="real picker: search ranks recent items first"
+    local state; state="$(mktemp -d /tmp/emojizasu-state.XXXXXX)"
+    mkdir -p "$state/emojizasu"
+    printf '[{"text":"🐈","score":5,"last":0},{"text":"🐱","score":2,"last":0},"🐶"]' \
+        > "$state/emojizasu/recent.json"
+    XDG_STATE_HOME="$state" EMOJIZASU_DBUS_NAME="$SERVICE" EMOJIZASU_KEY_SOCKET="$KEY_SOCKET" \
+        qs --path "$PICKER_DIR" &>/dev/null &
+    local i; for i in $(seq 1 40); do pkr hide &>/dev/null && break; sleep 0.1; done
+    pkr open >/dev/null; sleep 0.3
+    pkr focusSearch >/dev/null
+    pkr feedKey "99 0 c" >/dev/null
+    pkr feedKey "97 0 a" >/dev/null
+    pkr feedKey "116 0 t" >/dev/null
+    sleep 0.4
+    local res; res="$(pkr searchResults)"
+    read -r -a r <<< "$res"
+    if [ "${r[0]:-}" = "🐈" ] && [ "${r[1]:-}" = "🐱" ]; then
+        ok "$name → ${r[*]:0:2}"
+    else
+        bad "$name: got '${r[*]:0:5}' (want 🐈 🐱 …)"
+    fi
+    pkr hide >/dev/null
+    pkill -f -- "--path $PICKER_DIR" 2>/dev/null || true
+    rm -rf "$state"
+}
+
 start_picker_broken() {
     EMOJIZASU_DBUS_NAME="$SERVICE" EMOJIZASU_KEY_SOCKET="$KEY_SOCKET" EMOJIZASU_FORCE_FOCUSABLE=1 \
         qs --path "$PICKER_DIR_BROKEN" &>/dev/null &
@@ -306,6 +336,7 @@ commit_case "multiple commits in a row"    ""      "🎉" "🔥" "💯"
 picker_ui_case
 picker_focused_commit_case
 picker_search_input_case
+picker_search_recent_order_case
 picker_leak_control_case
 
 # Recent list reflects committed emoji.

@@ -228,6 +228,7 @@ PanelWindow {
         function feedKey(line: string): void { panel.handleKeyLine(line) }
         function searchBoxText(): string { return panel.searchText }
         function searchBoxFocused(): bool { return panel.searchFocused }
+        function searchResults(): string { return panel.searchEmojiItems.concat(panel.searchKaomojiItems).join(" ") }
         function keyChannelConnected(): bool { return window.keyChannelConnected }
         function keyChannelDown(): bool { return window.keyChannelDown }
         function keyRetrySeconds(): int { return window.keyRetrySeconds }
